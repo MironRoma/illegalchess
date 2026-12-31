@@ -1,0 +1,956 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chess — Human vs AI</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #10151c;
+      --panel: #1a222d;
+      --panel-2: #222d3a;
+      --text: #edf2f7;
+      --muted: #aab6c5;
+      --accent: #73d0ae;
+      --light: #f0d9b5;
+      --dark: #a66f4c;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; padding: 28px 16px 40px;
+      background: radial-gradient(ellipse at top, #263548 0%, var(--bg) 58%);
+      color: var(--text); font-family: system-ui, -apple-system, Segoe UI, sans-serif;
+    }
+    .app { width: min(1050px, 100%); margin: 0 auto; }
+    header { display: flex; justify-content: space-between; align-items: end; gap: 16px; margin-bottom: 20px; }
+    .eyebrow { color: var(--accent); font-size: 12px; font-weight: 800; letter-spacing: .18em; text-transform: uppercase; }
+    h1 { margin: 5px 0 0; font-size: clamp(26px, 5vw, 40px); line-height: 1.08; letter-spacing: -.04em; }
+    .subtitle { color: var(--muted); margin: 8px 0 0; font-size: 14px; }
+    .layout { display: grid; grid-template-columns: minmax(0, 1fr) 290px; gap: 20px; align-items: start; }
+    .board-wrap, .side-card { background: rgba(26,34,45,.94); border: 1px solid #344354; border-radius: 18px; box-shadow: 0 18px 48px rgba(0,0,0,.28); }
+    .board-wrap { padding: clamp(10px, 2vw, 18px); }
+    .board-top { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; margin: 0 2px 12px; }
+    .player { display:flex; align-items:center; gap:9px; color:var(--muted); font-size:13px; }
+    .ai-opponent { display:flex; align-items:center; gap:11px; min-width:0; flex:1; }
+    .ai-account { display:flex; align-items:center; gap:9px; flex:0 0 auto; }
+    .ai-avatar { width:38px; height:38px; display:grid; place-items:center; border-radius:12px; background:linear-gradient(145deg,#2c3e50,#101820); border:1px solid #53667c; font-size:25px; box-shadow:0 4px 12px rgba(0,0,0,.24); }
+    .ai-account-copy { display:flex; flex-direction:column; gap:2px; min-width:0; }
+    .ai-account-name { color:var(--text); font-weight:800; font-size:13px; line-height:1.1; }
+    .ai-account-rating { color:var(--muted); font-size:11px; }
+    .ai-bubble { position:relative; max-width:330px; min-width:120px; padding:9px 12px; border:1px solid #516477; border-radius:13px 13px 13px 4px; background:#e9f1f7; color:#17212b; font-size:12px; font-weight:700; line-height:1.35; box-shadow:0 5px 16px rgba(0,0,0,.2); transform:translateY(-5px); }
+    .ai-bubble::after { content:""; position:absolute; left:-6px; bottom:9px; width:10px; height:10px; background:#e9f1f7; border-left:1px solid #516477; border-bottom:1px solid #516477; transform:rotate(45deg); }
+    .ai-bubble.positive { background:#d9f5e8; color:#123b2b; border-color:#70b996; }
+    .ai-bubble.positive::after { background:#d9f5e8; border-color:#70b996; }
+    .ai-bubble.mittens { background:#2b1720; color:#ffd9e2; border-color:#b6536b; box-shadow:0 5px 18px rgba(129,25,55,.25); }
+    .ai-bubble.mittens::after { background:#2b1720; border-color:#b6536b; }
+    .ai-bubble.warning { background:#fff0d6; color:#573308; border-color:#d6a64c; }
+    .ai-bubble.warning::after { background:#fff0d6; border-color:#d6a64c; }
+    .dot { width:10px; height:10px; border-radius:50%; background:#15191f; border:1px solid #8793a1; }
+    .dot.white { background:#f7f3e9; }
+    #board {
+      width:100%; min-width:0; aspect-ratio:1; display:grid;
+      grid-template-columns:repeat(8,minmax(0,1fr));
+      grid-template-rows:repeat(8,minmax(0,1fr));
+      overflow:hidden; border:5px solid #263341; border-radius:9px;
+      box-shadow:0 12px 26px rgba(0,0,0,.28); touch-action:manipulation;
+    }
+    /* Explicit equal row and column tracks prevent a moved piece or coordinate
+       label from making one square collapse or grow. */
+    .square { position:relative; width:100%; height:100%; min-width:0; min-height:0; aspect-ratio:1; border:0; border-radius:0; padding:0; margin:0; display:grid; place-items:center; cursor:pointer; user-select:none; }
+    .square.light { background:var(--light); }
+    .square.dark { background:var(--dark); }
+    .square.selected { outline:4px solid #facc15; outline-offset:-4px; z-index:1; }
+    .square.last { box-shadow:inset 0 0 0 999px rgba(250,204,21,.19); }
+    .square.spawn-target::after { content:""; position:absolute; width:22%; aspect-ratio:1; border-radius:50%; background:rgba(22,101,52,.65); pointer-events:none; }
+    .square.spawn-target:has(.piece)::after { display:none; }
+    .square.replace-target { box-shadow:inset 0 0 0 3px rgba(220,65,90,.78); }
+    .piece { font-family:"Segoe UI Symbol","DejaVu Sans","Noto Sans Symbols 2",serif; font-size:clamp(28px, 7.5vw, 68px); line-height:1; pointer-events:none; transform:translateY(-2%); }
+    .piece.white { color:#fffdf4; text-shadow:0 2px 1px #242424, 0 0 2px #242424; }
+    .piece.black { color:#17191d; text-shadow:0 1px 0 rgba(255,255,255,.55); }
+    .coord { position:absolute; font-size:clamp(8px,1.5vw,12px); font-weight:700; opacity:.72; pointer-events:none; }
+    .rank { top:3px; left:4px; }
+    .file { right:4px; bottom:2px; }
+    .light .coord { color:#825638; }
+    .dark .coord { color:#f6e5d0; }
+    .board-note { display:flex; justify-content:space-between; gap:12px; margin:12px 2px 0; color:var(--muted); font-size:12px; }
+    .side { display:flex; flex-direction:column; gap:14px; }
+    .side-card { padding:17px; }
+    .status-label { color:var(--muted); font-size:11px; font-weight:800; letter-spacing:.13em; text-transform:uppercase; }
+    #status { margin-top:7px; font-size:19px; line-height:1.3; font-weight:750; }
+    #detail { margin-top:7px; color:var(--muted); font-size:13px; line-height:1.5; min-height:38px; }
+    .controls { display:grid; grid-template-columns:1fr 1fr; gap:9px; margin-top:14px; }
+    .controls .wide { grid-column:1 / -1; }
+    .spawn-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; margin-top:12px; }
+    .spawn-row select, .setup-dialog select { min-width:0; border:1px solid #46576a; border-radius:10px; padding:10px 11px; background:#121a23; color:var(--text); font:inherit; }
+    .spawn-hint { margin-top:9px; min-height:34px; color:var(--muted); font-size:12px; line-height:1.45; }
+    .replace-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:12px; }
+    .replace-grid select { min-width:0; border:1px solid #46576a; border-radius:10px; padding:10px 11px; background:#121a23; color:var(--text); font:inherit; }
+    .replace-hint { margin-top:9px; min-height:34px; color:var(--muted); font-size:12px; line-height:1.45; }
+    .elo-tag.mittens { color:#ff9daf; }
+    .elo-tag { color:var(--accent); font-weight:800; white-space:nowrap; }
+    .setup-overlay { position:fixed; inset:0; z-index:20; display:grid; place-items:center; padding:18px; background:rgba(4,8,13,.82); backdrop-filter:blur(8px); }
+    .setup-overlay.hidden { display:none; }
+    .setup-dialog { width:min(440px,100%); padding:25px; border:1px solid #42546a; border-radius:20px; background:#1a222d; box-shadow:0 24px 80px rgba(0,0,0,.5); }
+    .setup-dialog h2 { margin:5px 0 8px; font-size:27px; letter-spacing:-.03em; }
+    .setup-dialog p { margin:0 0 16px; color:var(--muted); font-size:13px; line-height:1.55; }
+    .setup-dialog label { display:block; margin-bottom:7px; color:#dce7f1; font-size:13px; font-weight:750; }
+    .setup-dialog select { width:100%; padding:13px; margin-bottom:14px; }
+    .setup-dialog .control { width:100%; padding:13px; }
+    button.control { border:1px solid #46576a; border-radius:10px; padding:11px 12px; background:var(--panel-2); color:var(--text); font-weight:700; cursor:pointer; }
+    button.control.primary { background:#1f6d58; border-color:#358b70; }
+    button.control:disabled { opacity:.45; cursor:not-allowed; }
+    .legend { color:var(--muted); font-size:12px; line-height:1.55; margin:0; }
+    .move-list { max-height:220px; overflow:auto; margin-top:10px; padding-right:4px; }
+    .move-row { display:grid; grid-template-columns:32px 1fr 1fr; gap:8px; padding:7px 4px; border-bottom:1px solid #303d4b; font-size:13px; }
+    .move-no { color:#8795a7; }
+    .move-human { color:#f0d9b5; }
+    .move-ai { color:#9fd9c3; }
+    .footer { margin-top:18px; color:#8795a7; font-size:11px; text-align:center; }
+    @media (max-width: 760px) {
+      body { padding:18px 10px 28px; }
+      header { align-items:start; flex-direction:column; }
+      .layout { grid-template-columns:1fr; }
+      .side { display:grid; grid-template-columns:1fr 1fr; }
+      .side-card.moves { grid-column:1 / -1; }
+    }
+    @media (max-width: 430px) {
+      .side { display:flex; }
+      .piece { font-size:clamp(27px, 10vw, 46px); }
+      .player { font-size:11px; }
+      .board-top { flex-wrap:wrap; }
+      .ai-opponent { flex-wrap:wrap; }
+      .ai-bubble { max-width:100%; min-width:100px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <header>
+      <div>
+        <div class="eyebrow">Chess laboratory</div>
+        <h1>Human vs AI</h1>
+        <p class="subtitle">You control White. The AI controls Black.</p>
+      </div>
+      <div class="player"><span class="dot white"></span> YOU — WHITE <span style="opacity:.45">/</span> <span class="dot"></span> AI — BLACK <span class="elo-tag" id="eloBadge">1200 ELO</span></div>
+    </header>
+
+    <section class="layout">
+      <div class="board-wrap">
+        <div class="board-top">
+          <div class="ai-opponent">
+            <div class="ai-account">
+              <div class="ai-avatar" aria-hidden="true">♟</div>
+              <div class="ai-account-copy">
+                <span class="ai-account-name" id="aiAccountName">Chess AI</span>
+                <span class="ai-account-rating" id="aiAccountRating">Black · 1200 Elo</span>
+              </div>
+            </div>
+            <div class="ai-bubble" id="aiBubble" role="status" aria-live="polite">Ready when you are. Make your move!</div>
+          </div>
+          <div class="player"><span class="dot white"></span> You (White)</div>
+        </div>
+        <div id="board" role="group" aria-label="Chess board"></div>
+        <div class="board-note"><span>White pieces start at the bottom</span><span>Free-move mode</span></div>
+      </div>
+
+      <aside class="side">
+        <section class="side-card">
+          <div class="status-label">Game status</div>
+          <div id="status" aria-live="polite">Your move</div>
+          <div id="detail">Select any white piece, then choose any square. Your move does not have to follow chess rules.</div>
+          <div class="controls">
+            <button class="control primary" id="restart">↻ New game</button>
+            <button class="control" id="undo">↶ Undo turn</button>
+            <button class="control wide" id="changeElo">⚙ Change AI Elo</button>
+          </div>
+        </section>
+        <section class="side-card spawn-card">
+          <div class="status-label">Player-only piece spawning</div>
+          <p class="legend" style="margin-top:8px">Choose a White piece, press Place, then click an empty square. Spawning uses your turn; the AI cannot spawn pieces.</p>
+          <div class="spawn-row">
+            <select id="spawnPiece" aria-label="White piece to spawn">
+              <option value="Q">♕ Queen</option>
+              <option value="R">♖ Rook</option>
+              <option value="B">♗ Bishop</option>
+              <option value="N">♘ Knight</option>
+              <option value="P">♙ Pawn</option>
+            </select>
+            <button class="control primary" id="spawnToggle" type="button">Place</button>
+          </div>
+          <div id="spawnHint" class="spawn-hint" aria-live="polite">You can spawn one piece on an empty square during your turn. The king is not spawnable.</div>
+        </section>
+        <section class="side-card replace-card">
+          <div class="status-label">Player-only piece replacement</div>
+          <p class="legend" style="margin-top:8px">Choose a piece and color, press Replace, then click any occupied square. You can replace White or Black pieces. Kings are protected and cannot be replaced.</p>
+          <div class="replace-grid">
+            <select id="replacePiece" aria-label="Replacement piece">
+              <option value="Q">♕ Queen</option>
+              <option value="R">♖ Rook</option>
+              <option value="B">♗ Bishop</option>
+              <option value="N">♘ Knight</option>
+              <option value="P">♙ Pawn</option>
+            </select>
+            <select id="replaceColor" aria-label="Replacement piece color">
+              <option value="w">White</option>
+              <option value="b">Black</option>
+            </select>
+          </div>
+          <button class="control primary" id="replaceToggle" type="button" style="width:100%;margin-top:8px">Replace</button>
+          <div id="replaceHint" class="replace-hint" aria-live="polite">Kings are off-limits. Replacing a piece uses your turn, then the AI responds.</div>
+        </section>
+        <section class="side-card">
+          <div class="status-label">How it works</div>
+          <p class="legend">Move any White piece to any empty square or capture a Black piece by moving onto it. You can teleport pieces and ignore normal movement rules. Below Mittens mode, the AI only chooses legal chess moves.</p>
+          <p class="legend" style="margin-top:9px">At 10000 Elo, Mittens can teleport, replace, and summon non-king Black pieces. Both kings are protected: neither can be summoned, replaced, or moved illegally.</p>
+        </section>
+        <section class="side-card moves">
+          <div class="status-label">Move history</div>
+          <div class="move-list" id="moveList"><div class="legend">Moves will appear here.</div></div>
+        </section>
+      </aside>
+    </section>
+    <div class="footer">A self-contained browser chess sandbox · Mittens mode bends the rules, but never the kings</div>
+  </main>
+
+  <div class="setup-overlay" id="setupOverlay" role="dialog" aria-modal="true" aria-labelledby="setupTitle">
+    <div class="setup-dialog">
+      <div class="eyebrow">Choose your opponent</div>
+      <h2 id="setupTitle">Set the AI's Elo</h2>
+      <p>Pick a difficulty before the game starts. Ratings are custom challenge settings, not official Elo ratings. Levels 400–9999 always use legal AI moves. At 10000, Mittens gets special powers, but kings remain protected.</p>
+      <label for="eloSelect">Desired AI rating</label>
+      <select id="eloSelect">
+        <option value="400">400 Elo — Beginner</option>
+        <option value="600">600 Elo — Casual</option>
+        <option value="800">800 Elo — Learner</option>
+        <option value="1000">1000 Elo — Club beginner</option>
+        <option value="1200" selected>1200 Elo — Club player</option>
+        <option value="1400">1400 Elo — Intermediate</option>
+        <option value="1600">1600 Elo — Strong club</option>
+        <option value="1800">1800 Elo — Advanced</option>
+        <option value="2000">2000 Elo — Expert</option>
+        <option value="2200">2200 Elo — Master-level target</option>
+        <option value="2400">2400 Elo — Very strong target</option>
+        <option value="2600">2600 Elo — Extreme challenge</option>
+        <option value="2800">2800 Elo — Extreme challenge</option>
+        <option value="3000">3000 Elo — Extreme challenge</option>
+        <option value="3200">3200 Elo — Extreme challenge</option>
+        <option value="3400">3400 Elo — Extreme challenge</option>
+        <option value="3600">3600 Elo — Extreme challenge</option>
+        <option value="3800">3800 Elo — Extreme challenge</option>
+        <option value="4000">4000 Elo — Extreme challenge</option>
+        <option value="4200">4200 Elo — Extreme challenge</option>
+        <option value="4400">4400 Elo — Extreme challenge</option>
+        <option value="4600">4600 Elo — Extreme challenge</option>
+        <option value="4800">4800 Elo — Extreme challenge</option>
+        <option value="5000">5000 Elo — Extreme challenge</option>
+        <option value="5200">5200 Elo — Extreme challenge</option>
+        <option value="5400">5400 Elo — Extreme challenge</option>
+        <option value="5600">5600 Elo — Extreme challenge</option>
+        <option value="5800">5800 Elo — Extreme challenge</option>
+        <option value="6000">6000 Elo — Extreme challenge</option>
+        <option value="6200">6200 Elo — Extreme challenge</option>
+        <option value="6400">6400 Elo — Extreme challenge</option>
+        <option value="6600">6600 Elo — Extreme challenge</option>
+        <option value="6800">6800 Elo — Extreme challenge</option>
+        <option value="7000">7000 Elo — Extreme challenge</option>
+        <option value="7200">7200 Elo — Extreme challenge</option>
+        <option value="7400">7400 Elo — Extreme challenge</option>
+        <option value="7600">7600 Elo — Extreme challenge</option>
+        <option value="7800">7800 Elo — Extreme challenge</option>
+        <option value="8000">8000 Elo — Extreme challenge</option>
+        <option value="8200">8200 Elo — Extreme challenge</option>
+        <option value="8400">8400 Elo — Extreme challenge</option>
+        <option value="8600">8600 Elo — Extreme challenge</option>
+        <option value="8800">8800 Elo — Extreme challenge</option>
+        <option value="9000">9000 Elo — Extreme challenge</option>
+        <option value="9200">9200 Elo — Extreme challenge</option>
+        <option value="9400">9400 Elo — Extreme challenge</option>
+        <option value="9600">9600 Elo — Extreme challenge</option>
+        <option value="9800">9800 Elo — Extreme challenge</option>
+        <option value="9999">9999 Elo — Maximum legal AI</option>
+        <option value="10000">10000 — MITTENS ELO · NEVER FIGHT HIM, HE'S TOO POWERFUL</option>
+      </select>
+      <button class="control primary" id="startGame">Start playing ♟</button>
+    </div>
+  </div>
+
+<script>
+(() => {
+  'use strict';
+
+  // 0x88 board representation. The AI uses this legal-move generator; the human
+  // intentionally bypasses it so White can make free/illegal moves.
+  const glyph = { K:'♔', Q:'♕', R:'♖', B:'♗', N:'♘', P:'♙', k:'♚', q:'♛', r:'♜', b:'♝', n:'♞', p:'♟︎', '.':'' };
+  const dirs = { n:[-33,-31,-18,-14,14,18,31,33], b:[-17,-15,15,17], r:[-16,-1,1,16], k:[-17,-16,-15,-1,1,15,16,17] };
+  const on = i => i >= 0 && i < 128 && !(i & 0x88);
+  const side = p => !p || p === '.' ? 0 : p === p.toUpperCase() ? 1 : -1;
+  const sq = i => 'abcdefgh'[i & 7] + (8 - (i >> 4));
+  const index = s => (8 - Number(s[1])) * 16 + 'abcdefgh'.indexOf(s[0]);
+
+  function parseStart() {
+    const rows = ['rnbqkbnr','pppppppp','8','8','8','8','PPPPPPPP','RNBQKBNR'];
+    const b = Array(128).fill('.');
+    rows.forEach((row,r) => {
+      let c = 0;
+      for (const p of row) {
+        if (/^[1-8]$/.test(p)) c += Number(p);
+        else b[r*16+c++] = p;
+      }
+    });
+    return { b, t:1, c:15, ep:-1, half:0, full:1 };
+  }
+
+  function attacked(s,target,by) {
+    for (let f=0; f<128; f++) {
+      if (!on(f) || side(s.b[f]) !== by) continue;
+      const p = s.b[f].toLowerCase();
+      if (p === 'p') {
+        if (target === f - 16*by - 1 || target === f - 16*by + 1) return true;
+        continue;
+      }
+      for (const d of (dirs[p] || dirs.k)) {
+        for (let t=f+d; on(t); t+=d) {
+          if (t === target) return true;
+          if (s.b[t] !== '.' || p === 'n' || p === 'k') break;
+        }
+      }
+    }
+    return false;
+  }
+  function kingSquare(s,color) { return s.b.indexOf(color === 1 ? 'K' : 'k'); }
+  const checked = (s,color=s.t) => {
+    const k = kingSquare(s,color);
+    return k >= 0 && attacked(s,k,-color);
+  };
+
+  function apply(s,m) {
+    const [f,t,promo,flag] = m;
+    const b=s.b.slice(), piece=b[f], captured=b[t];
+    let c=s.c;
+    b[f]='.'; b[t]=promo ? (s.t===1?promo.toUpperCase():promo) : piece;
+    if (flag==='ep') b[t+16*s.t]='.';
+    if (flag==='castle') {
+      const rf=t>f?f+3:f-4, rt=t>f?f+1:f-1;
+      b[rt]=b[rf]; b[rf]='.';
+    }
+    if (piece==='K') c &= ~3;
+    if (piece==='k') c &= ~12;
+    const rookBit={119:1,112:2,7:4,0:8};
+    if (piece.toLowerCase()==='r') c &= ~(rookBit[f]||0);
+    if (captured.toLowerCase()==='r') c &= ~(rookBit[t]||0);
+    return {
+      b, t:-s.t, c,
+      ep:piece.toLowerCase()==='p' && Math.abs(t-f)===32 ? (t+f)/2 : -1,
+      half:piece.toLowerCase()==='p' || captured!=='.' || flag==='ep' ? 0 : s.half+1,
+      full:s.full+(s.t===-1?1:0)
+    };
+  }
+
+  function pseudo(s) {
+    const out=[];
+    for (let f=0; f<128; f++) {
+      if (!on(f) || side(s.b[f]) !== s.t) continue;
+      const p=s.b[f].toLowerCase();
+      const add=(t,flag='') => {
+        if (s.b[t].toLowerCase()==='k') return;
+        if (p==='p' && (t>>4===0 || t>>4===7)) {
+          for (const q of ['q','r','b','n']) out.push([f,t,q,flag]);
+        } else out.push([f,t,'',flag]);
+      };
+      if (p==='p') {
+        const t=f-16*s.t;
+        if (on(t) && s.b[t]==='.') {
+          add(t);
+          const u=t-16*s.t;
+          if (f>>4===(s.t===1?6:1) && s.b[u]==='.') add(u);
+        }
+        for (const d of [-1,1]) {
+          const u=t+d;
+          if (!on(u)) continue;
+          if (side(s.b[u])===-s.t) add(u);
+          else if (u===s.ep && s.b[u]==='.' && s.b[u+16*s.t]===(s.t===1?'p':'P')) add(u,'ep');
+        }
+      } else {
+        for (const d of (dirs[p] || dirs.k)) {
+          for (let t=f+d; on(t); t+=d) {
+            if (side(s.b[t])===s.t) break;
+            add(t);
+            if (s.b[t]!=='.' || p==='n' || p==='k') break;
+          }
+        }
+        const home=s.t===1?116:4, rook=s.t===1?'R':'r', bits=s.t===1?[1,2]:[4,8];
+        if (p==='k' && f===home && !checked(s)) {
+          if ((s.c&bits[0]) && s.b[f+3]===rook && s.b[f+1]==='.' && s.b[f+2]==='.' && !attacked(s,f+1,-s.t) && !attacked(s,f+2,-s.t)) add(f+2,'castle');
+          if ((s.c&bits[1]) && s.b[f-4]===rook && s.b[f-1]==='.' && s.b[f-2]==='.' && s.b[f-3]==='.' && !attacked(s,f-1,-s.t) && !attacked(s,f-2,-s.t)) add(f-2,'castle');
+        }
+      }
+    }
+    return out;
+  }
+  const legal = s => pseudo(s).filter(m => !checked(apply(s,m),s.t));
+  const moveKey = m => sq(m[0])+sq(m[1])+m[2];
+
+  function san(s,m) {
+    const [f,t,promo,flag]=m, p=s.b[f].toUpperCase(), capture=s.b[t]!=='.'||flag==='ep';
+    let text='';
+    if (flag==='castle') text=t>f?'O-O':'O-O-O';
+    else {
+      if (p!=='P') {
+        text=p;
+        const other=legal(s).filter(x=>x[0]!==f && x[1]===t && s.b[x[0]]===s.b[f]);
+        if (other.length) text += !other.some(x=>(x[0]&7)===(f&7)) ? sq(f)[0] : !other.some(x=>(x[0]>>4)===(f>>4)) ? sq(f)[1] : sq(f);
+      } else if (capture) text=sq(f)[0];
+      text += (capture?'x':'') + sq(t) + (promo?'='+promo.toUpperCase():'');
+    }
+    const next=apply(s,m);
+    return text + (checked(next) ? (legal(next).length?'+':'#') : '');
+  }
+
+  const values = { p:100, n:315, b:330, r:500, q:900, k:20000 };
+  function evaluate(s) {
+    let score=0;
+    for (let i=0;i<128;i++) {
+      if (!on(i) || s.b[i]==='.') continue;
+      const p=s.b[i], kind=p.toLowerCase(), color=side(p), r=i>>4, f=i&7;
+      let v=values[kind];
+      // Small positional bonuses: central squares and advanced pawns are useful.
+      const center=(3.5-Math.abs(3.5-f))+(3.5-Math.abs(3.5-r));
+      if (kind==='n' || kind==='b') v += center*7;
+      if (kind==='p') v += (color===1 ? (6-r) : (r-1))*5 + center*2;
+      if (kind==='k' && s.full<20) v -= center*5;
+      score += color*v;
+    }
+    return score;
+  }
+  function moveOrder(s,m) {
+    const captured=s.b[m[1]];
+    let score=captured==='.'?0:10*values[captured.toLowerCase()]-values[s.b[m[0]].toLowerCase()];
+    if (m[2]) score+=850;
+    if (m[3]==='ep') score+=100;
+    return score;
+  }
+  function minimax(s,depth,alpha,beta) {
+    searchNodes++;
+    if (searchNodes>searchNodeLimit) return evaluate(s);
+    const moves=legal(s);
+    if (!moves.length) {
+      if (checked(s)) return s.t===1 ? -100000-depth : 100000+depth;
+      return 0;
+    }
+    if (depth===0) return evaluate(s);
+    moves.sort((a,b)=>moveOrder(s,b)-moveOrder(s,a));
+    if (s.t===1) {
+      let best=-Infinity;
+      for (const m of moves) {
+        const score=minimax(apply(s,m),depth-1,alpha,beta);
+        if (score>best) best=score;
+        if (best>alpha) alpha=best;
+        if (beta<=alpha) break;
+      }
+      return best;
+    } else {
+      let best=Infinity;
+      for (const m of moves) {
+        const score=minimax(apply(s,m),depth-1,alpha,beta);
+        if (score<best) best=score;
+        if (best<beta) beta=best;
+        if (beta<=alpha) break;
+      }
+      return best;
+    }
+  }
+  function aiProfile(elo) {
+    // Custom difficulty presets, not calibrated tournament Elo ratings.
+    // Every profile below 10000 selects only from legal().
+    if (elo <= 400) return { depth:0, randomChance:.78, pool:10, nodes:9000 };
+    if (elo <= 600) return { depth:0, randomChance:.55, pool:7, nodes:10000 };
+    if (elo <= 800) return { depth:1, randomChance:.34, pool:6, nodes:12000 };
+    if (elo <= 1000) return { depth:1, randomChance:.22, pool:4, nodes:14000 };
+    if (elo <= 1200) return { depth:2, randomChance:.13, pool:3, nodes:16000 };
+    if (elo <= 1400) return { depth:2, randomChance:.08, pool:2, nodes:18000 };
+    if (elo <= 1600) return { depth:2, randomChance:.04, pool:2, nodes:20000 };
+    if (elo <= 1800) return { depth:3, randomChance:.025, pool:1, nodes:22000 };
+    if (elo <= 2000) return { depth:3, randomChance:.01, pool:1, nodes:24000 };
+    if (elo <= 2200) return { depth:3, randomChance:0, pool:1, nodes:28000 };
+    if (elo <= 2999) return { depth:4, randomChance:0, pool:1, nodes:32000 };
+    if (elo <= 4999) return { depth:4, randomChance:0, pool:1, nodes:40000 };
+    if (elo <= 7999) return { depth:4, randomChance:0, pool:1, nodes:48000 };
+    return { depth:5, randomChance:0, pool:1, nodes:60000 };
+  }
+  let searchNodes=0, searchNodeLimit=16000;
+  function chooseAIMove(s) {
+    const allMoves=legal(s);
+    if (!allMoves.length) return null;
+    const profile=aiProfile(aiElo);
+    if (Math.random()<profile.randomChance) return allMoves[Math.floor(Math.random()*allMoves.length)];
+
+    // Limit unusually large positions created by piece spawning while keeping
+    // the most forcing moves first. Every candidate still comes from legal().
+    allMoves.sort((a,b)=>moveOrder(s,b)-moveOrder(s,a));
+    const moves=allMoves.slice(0,100);
+    searchNodes=0; searchNodeLimit=profile.nodes;
+    let best=Infinity, alpha=-Infinity, beta=Infinity, ranked=[];
+    for (const m of moves) {
+      const child=apply(s,m);
+      const score=minimax(child,profile.depth,alpha,beta);
+      ranked.push({m,score});
+      if (score<best) best=score;
+      beta=Math.min(beta,best);
+      if (searchNodes>=searchNodeLimit && ranked.length>=12) break;
+    }
+    ranked.sort((a,b)=>a.score-b.score);
+    const pool=ranked.slice(0,Math.min(profile.pool,ranked.length));
+    return pool[Math.floor(Math.random()*pool.length)].m;
+  }
+
+  function clearCastlingCorner(rights,square) {
+    if (square===119) rights &= ~1; // h1
+    if (square===112) rights &= ~2; // a1
+    if (square===7) rights &= ~4;   // h8
+    if (square===0) rights &= ~8;   // a8
+    return rights;
+  }
+  function mittensPosition(board,rights,half=0) {
+    const next={b:board,t:1,c:rights,ep:-1,half,full:position.full+1};
+    // Mittens may cheat with non-kings, but never expose or remove its own king.
+    if (kingSquare(next,1)<0 || kingSquare(next,-1)<0 || checked(next,-1)) return null;
+    return next;
+  }
+  function scoreMittens(next,actionType) {
+    let score=evaluate(next);
+    if (checked(next,1)) score-=90; // Prefer giving check when it is safe.
+    if (actionType==='replace') score-=18;
+    if (actionType==='teleport') score-=8;
+    return score;
+  }
+  function mittensCandidates(actionType,s) {
+    const candidates=[];
+    const types=['q','r','b','n','p'];
+    const push=(next,text,chat,from=null,to=null)=>{
+      if (!next) return;
+      candidates.push({type:actionType,next,text,chat,from,to,score:scoreMittens(next,actionType)});
+    };
+    if (actionType==='replace') {
+      for (let target=0;target<128;target++) {
+        if (!on(target)) continue;
+        const existing=s.b[target];
+        if (existing==='.' || existing==='K' || existing==='k') continue;
+        for (const kind of types) {
+          if (existing===kind) continue;
+          const b=s.b.slice(); b[target]=kind;
+          const rights=clearCastlingCorner(s.c,target);
+          push(mittensPosition(b,rights),`Mittens replaced ${sq(target)} with a black ${kind.toUpperCase()}.`,`I HAVE REPLACED A PIECE. THE KINGS ARE OFF-LIMITS.`,target,target);
+        }
+      }
+    } else if (actionType==='summon') {
+      for (let target=0;target<128;target++) {
+        if (!on(target) || s.b[target]!=='.') continue;
+        for (const kind of types) {
+          const row=target>>4;
+          if (kind==='p' && (row===0 || row===7)) continue;
+          const b=s.b.slice(); b[target]=kind;
+          const rights=clearCastlingCorner(s.c,target);
+          push(mittensPosition(b,rights),`Mittens summoned a black ${kind.toUpperCase()} on ${sq(target)}.`,`A NEW ${kind.toUpperCase()} HAS ENTERED THE BOARD.`,target,target);
+        }
+      }
+    } else if (actionType==='teleport') {
+      for (let from=0;from<128;from++) {
+        if (!on(from) || side(s.b[from])!==-1 || s.b[from]==='k') continue;
+        const piece=s.b[from];
+        for (let to=0;to<128;to++) {
+          if (!on(to) || to===from || side(s.b[to])===-1 || s.b[to]==='K') continue;
+          const captured=s.b[to];
+          const b=s.b.slice(); b[from]='.';
+          b[to]=(piece==='p' && (to>>4)===7)?'q':piece;
+          let rights=clearCastlingCorner(s.c,from);
+          rights=clearCastlingCorner(rights,to);
+          push(mittensPosition(b,rights,captured!=='.'?0:s.half+1),`Mittens teleported ${piece.toUpperCase()} from ${sq(from)} to ${sq(to)}${captured!=='.'?' and captured a piece':''}.`,`I HAVE BENT THE BOARD. THAT WAS NOT A NORMAL MOVE.`,from,to);
+        }
+      }
+    }
+    return candidates;
+  }
+  function chooseBestMittens(candidates) {
+    if (!candidates.length) return null;
+    candidates.sort((a,b)=>a.score-b.score);
+    // Pick among the top few to make Mittens feel less perfectly repetitive.
+    const top=candidates.slice(0,Math.min(4,candidates.length));
+    return top[Math.floor(Math.random()*top.length)];
+  }
+  function chooseMittensAction(s) {
+    // Mittens' king remains completely normal: only legal King moves are allowed.
+    // All other powers act on non-king pieces only.
+    const legalMoves=legal(s);
+    const kingMoves=legalMoves.filter(m=>s.b[m[0]]==='k');
+    const order=Math.random()<.42?['replace','teleport','summon']:
+                Math.random()<.72?['teleport','summon','replace']:
+                ['summon','replace','teleport'];
+    for (const kind of order) {
+      const best=chooseBestMittens(mittensCandidates(kind,s));
+      if (best) return best;
+    }
+    if (kingMoves.length) {
+      const m=kingMoves[Math.floor(Math.random()*kingMoves.length)];
+      return {type:'legal-king',next:apply(s,m),text:san(s,m),chat:'Even Mittens follows the rules with his king.',from:m[0],to:m[1]};
+    }
+    // If no cheat action can preserve the Black king, fall back to any legal move.
+    const fallback=legalMoves[0];
+    return fallback?{type:'legal',next:apply(s,fallback),text:san(s,fallback),chat:'A legal move this time. The king stays safe.',from:fallback[0],to:fallback[1]}:null;
+  }
+
+  const boardEl=document.getElementById('board');
+  const statusEl=document.getElementById('status');
+  const detailEl=document.getElementById('detail');
+  const moveListEl=document.getElementById('moveList');
+  const undoBtn=document.getElementById('undo');
+  const spawnPieceEl=document.getElementById('spawnPiece');
+  const spawnToggleBtn=document.getElementById('spawnToggle');
+  const spawnHintEl=document.getElementById('spawnHint');
+  const replacePieceEl=document.getElementById('replacePiece');
+  const replaceColorEl=document.getElementById('replaceColor');
+  const replaceToggleBtn=document.getElementById('replaceToggle');
+  const replaceHintEl=document.getElementById('replaceHint');
+  const aiBubbleEl=document.getElementById('aiBubble');
+  const aiAccountNameEl=document.getElementById('aiAccountName');
+  const aiAccountRatingEl=document.getElementById('aiAccountRating');
+  const setupOverlay=document.getElementById('setupOverlay');
+  const eloSelect=document.getElementById('eloSelect');
+  const eloBadge=document.getElementById('eloBadge');
+  let position=parseStart();
+  let selected=-1, lastMove=null, thinking=false, finished=false;
+  let aiElo=1200, spawnMode=false, replaceMode=false;
+  let moveLog=[];
+  let snapshots=[];
+  let dragFrom=-1;
+  let chatText='Ready when you are. Make your move!';
+  let chatMood='';
+  const clonePos=s=>({b:s.b.slice(),t:s.t,c:s.c,ep:s.ep,half:s.half,full:s.full});
+  const saveSnapshot=()=>snapshots.push({pos:clonePos(position),log:moveLog.slice(),last:lastMove?lastMove.slice():null,chatText,chatMood});
+
+  const illegalReplies=[
+    'Is that in a chess rule book?',
+    'THIS IS ILLEGAL!',
+    'WHAT, ChatGPT needs to see this position!',
+    'GET OUT OF HERE NOW!',
+    "YOU'RE GETTING BLOXXED!",
+    "I'M REPORTING YOU!",
+    "YOU'RE GETTING BANNED!"
+  ];
+  const friendlyReplies=[
+    'Nice move! I see what you did there.',
+    'Well played. Let me think...',
+    'Interesting move. You have my attention.',
+    'Clean move! My turn to calculate.',
+    'I respect that move. Here comes my reply.',
+    'You are making me work for this one!',
+    'Good idea. Let us see how this goes.'
+  ];
+  function setBubble(message,mood='') {
+    chatText=message; chatMood=mood;
+    aiBubbleEl.textContent=message;
+    aiBubbleEl.className='ai-bubble'+(mood?' '+mood:'');
+  }
+  function refreshAIIdentity() {
+    const mittens=aiElo===10000;
+    aiAccountNameEl.textContent=mittens?'MITTENS':'Chess AI';
+    aiAccountRatingEl.textContent=mittens?"10000 ELO · NEVER FIGHT HIM, HE'S TOO POWERFUL":"Black · "+aiElo+" Elo";
+    eloBadge.textContent=mittens?'MITTENS ELO':aiElo+' ELO';
+    eloBadge.classList.toggle('mittens',mittens);
+  }
+  function reactToHumanMove(wasLegal) {
+    const list=wasLegal?friendlyReplies:illegalReplies;
+    setBubble(list[Math.floor(Math.random()*list.length)],wasLegal?'positive':'warning');
+  }
+
+  function startAIResponse() {
+    const replies=legal(position);
+    if (!replies.length && aiElo!==10000) {
+      finished=true;
+      statusEl.textContent=checked(position)?'You win — checkmate':'No legal AI move';
+      detailEl.textContent=checked(position)?'The AI has no legal move to escape check.':'The AI has no legal Black move in this position.';
+      renderControls();
+      return;
+    }
+    thinking=true;
+    statusEl.textContent='AI is thinking…';
+    detailEl.textContent=aiElo===10000?'Mittens is preparing a special move. His king still follows normal chess rules.':'The AI is searching for a legal move at '+aiElo+' Elo.';
+    renderControls();
+    window.setTimeout(makeAIMove,80);
+  }
+
+  function spawnHumanPiece(to) {
+    if (thinking || finished || position.t!==1 || position.b[to]!=='.') return;
+    const kind=spawnPieceEl.value;
+    const row=to>>4;
+    if (kind==='P' && (row===0 || row===7)) {
+      spawnHintEl.textContent='Pawns cannot be spawned on the first or eighth rank. Choose another empty square.';
+      return;
+    }
+    saveSnapshot();
+    const b=position.b.slice(); b[to]=kind;
+    const rights=clearCastlingCorner(position.c,to);
+    position={b,t:-1,c:rights,ep:-1,half:0,full:position.full};
+    lastMove=[to,to];
+    const names={Q:'Queen',R:'Rook',B:'Bishop',N:'Knight',P:'Pawn'};
+    moveLog.push({human:true,text:'Spawned '+names[kind]+' on '+sq(to)+' · player only'});
+    selected=-1; spawnMode=false; replaceMode=false;
+    spawnToggleBtn.textContent='Place'; replaceToggleBtn.textContent='Replace';
+    spawnHintEl.textContent='Piece spawned. The AI is responding.';
+    setBubble('You spawned a piece? That is definitely not in the rulebook!', 'warning');
+    render(); startAIResponse();
+  }
+
+  function replaceHumanPiece(target) {
+    if (thinking || finished || position.t!==1) return;
+    const existing=position.b[target];
+    if (existing==='.') { replaceHintEl.textContent='Choose an occupied square. Empty squares are for spawning.'; return; }
+    if (existing==='K' || existing==='k') { replaceHintEl.textContent='Kings are protected and cannot be replaced. Choose another piece.'; setBubble('NOPE. THE KINGS ARE OFF-LIMITS!', 'warning'); return; }
+    const kind=replacePieceEl.value;
+    const color=replaceColorEl.value;
+    const row=target>>4;
+    if (kind==='P' && (row===0 || row===7)) { replaceHintEl.textContent='Pawns cannot be placed on the first or eighth rank. Choose another piece type.'; return; }
+    const replacement=color==='w'?kind:kind.toLowerCase();
+    if (replacement===existing) { replaceHintEl.textContent='That square already has that exact piece. Choose a different piece or color.'; return; }
+    saveSnapshot();
+    const b=position.b.slice(); b[target]=replacement;
+    const rights=clearCastlingCorner(position.c,target);
+    position={b,t:-1,c:rights,ep:-1,half:0,full:position.full};
+    lastMove=[target,target];
+    const colorName=color==='w'?'White':'Black';
+    const names={Q:'Queen',R:'Rook',B:'Bishop',N:'Knight',P:'Pawn'};
+    moveLog.push({human:true,text:'Replaced '+sq(target)+' with '+colorName+' '+names[kind]+' · player edit'});
+    selected=-1; spawnMode=false; replaceMode=false;
+    spawnToggleBtn.textContent='Place'; replaceToggleBtn.textContent='Replace';
+    replaceHintEl.textContent='Piece replaced. The AI is responding.';
+    setBubble('You just changed the lineup?! I need a second.', 'warning');
+    render(); startAIResponse();
+  }
+
+  function customHumanMove(from,to) {
+    if (thinking || finished || side(position.b[from])!==1) return;
+    if (from===to || side(position.b[to])===1 || position.b[to]==='k') return;
+    const legalMove=legal(position).find(m=>m[0]===from && m[1]===to);
+    const wasLegal=!!legalMove;
+    saveSnapshot();
+    const piece=position.b[from], captured=position.b[to];
+    if (legalMove) {
+      // Use the full chess transition for legal moves so en passant, castling,
+      // promotion, counters and castling rights are applied correctly.
+      position=apply(position,legalMove);
+    } else {
+      // The sandbox still permits any other non-king-capturing White move.
+      const b=position.b.slice();
+      b[from]='.';
+      b[to]=(piece==='P' && (to>>4)===0)?'Q':piece;
+      let c=position.c;
+      if (piece==='K') c &= ~3;
+      if (piece==='R') { if(from===119)c&=~1; if(from===112)c&=~2; }
+      if (captured==='r') { if(to===7)c&=~4; if(to===0)c&=~8; }
+      position={b,t:-1,c,ep:-1,half:piece==='P'||captured!=='.'?0:position.half+1,full:position.full};
+    }
+    lastMove=[from,to];
+    moveLog.push({human:true,text:sq(from)+' → '+sq(to)+(captured!=='.'?' (capture)':'')+' · '+(wasLegal?'legal':'illegal/free move')});
+    selected=-1; spawnMode=false; replaceMode=false;
+    spawnToggleBtn.textContent='Place'; replaceToggleBtn.textContent='Replace';
+    reactToHumanMove(wasLegal);
+    render();
+    startAIResponse();
+  }
+
+  function makeAIMove() {
+    if (finished || position.t!==-1) { thinking=false; return; }
+    thinking=false;
+    if (aiElo===10000) {
+      const action=chooseMittensAction(position);
+      if (!action) {
+        finished=true;
+        statusEl.textContent=checked(position)?'You win — checkmate':'Mittens has no move';
+        detailEl.textContent='Even Mittens could not find a safe action without involving a king.';
+        render();
+        return;
+      }
+      position=action.next;
+      lastMove=action.from!==null && action.from!==undefined ? [action.from,action.to] : null;
+      moveLog.push({human:false,text:action.text+' · MITTENS'});
+      setBubble(action.chat||'MITTENS HAS MADE HIS MOVE.', 'mittens');
+      statusEl.textContent='MITTENS HAS MOVED';
+      detailEl.textContent='Mittens used '+action.type.replace('-',' ')+' power. His king still follows normal chess rules.';
+      render();
+      return;
+    }
+
+    const legalNow=legal(position);
+    const proposed=chooseAIMove(position);
+    // Safety guard: even a faulty search result is replaced by a generated legal move.
+    const move=proposed && legalNow.find(m=>moveKey(m)===moveKey(proposed)) ? legalNow.find(m=>moveKey(m)===moveKey(proposed)) : legalNow[0];
+    if (!move) {
+      finished=true;
+      statusEl.textContent=checked(position)?'You win — checkmate':'Draw — stalemate';
+      detailEl.textContent='The AI has no legal move.';
+      render();
+      return;
+    }
+    const notation=san(position,move);
+    position=apply(position,move);
+    lastMove=[move[0],move[1]];
+    moveLog.push({human:false,text:notation});
+    // White is allowed to make free moves, so a chess checkmate against White
+    // does not lock the human out of the sandbox move controls.
+    statusEl.textContent='Your move';
+    detailEl.textContent=checked(position,1)?'Your king is in check. You can still make any free move.':'Select any White piece, then choose any square.';
+    render();
+  }
+
+  function renderBoard() {
+    boardEl.innerHTML='';
+    for (let r=0;r<8;r++) {
+      for (let f=0;f<8;f++) {
+        const i=r*16+f, piece=position.b[i];
+        const sqEl=document.createElement('button');
+        sqEl.type='button';
+        sqEl.className='square '+(((r+f)%2===0)?'light':'dark')+(selected===i?' selected':'')+(lastMove&& (lastMove[0]===i||lastMove[1]===i)?' last':'')+(spawnMode&&piece==='.'?' spawn-target':'')+(replaceMode&&piece!=='.'&&piece!=='K'&&piece!=='k'?' replace-target':'');
+        sqEl.setAttribute('aria-label',sq(i)+(piece!=='.'?' '+(side(piece)===1?'white ':'black ')+piece.toUpperCase():' empty'));
+        sqEl.dataset.square=String(i);
+        if (piece!=='.') {
+          const p=document.createElement('span');
+          p.className='piece '+(side(piece)===1?'white':'black');
+          p.textContent=glyph[piece];
+          sqEl.appendChild(p);
+          if (side(piece)===1 && !thinking && !finished) sqEl.draggable=true;
+        }
+        if (f===0) { const c=document.createElement('span'); c.className='coord rank'; c.textContent=8-r; sqEl.appendChild(c); }
+        if (r===7) { const c=document.createElement('span'); c.className='coord file'; c.textContent='abcdefgh'[f]; sqEl.appendChild(c); }
+        sqEl.addEventListener('click',()=>onSquareClick(i));
+        sqEl.addEventListener('dragstart',e=>{
+          if (side(position.b[i])!==1 || thinking || finished) { e.preventDefault(); return; }
+          dragFrom=i; e.dataTransfer.setData('text/plain',String(i)); e.dataTransfer.effectAllowed='move';
+          selected=i; renderBoard();
+        });
+        sqEl.addEventListener('dragover',e=>{ if(dragFrom>=0)e.preventDefault(); });
+        sqEl.addEventListener('drop',e=>{
+          e.preventDefault();
+          const from=dragFrom>=0?dragFrom:Number(e.dataTransfer.getData('text/plain'));
+          dragFrom=-1; customHumanMove(from,i);
+        });
+        sqEl.addEventListener('dragend',()=>{dragFrom=-1;});
+        boardEl.appendChild(sqEl);
+      }
+    }
+  }
+  function onSquareClick(i) {
+    if (thinking || finished) return;
+    if (spawnMode) {
+      if (position.b[i]!=='.') { spawnHintEl.textContent='Choose an empty square to spawn your piece.'; return; }
+      spawnHumanPiece(i);
+      return;
+    }
+    if (replaceMode) {
+      if (position.b[i]==='.') { replaceHintEl.textContent='Choose an occupied square to replace. Use Place to spawn on an empty square.'; return; }
+      replaceHumanPiece(i);
+      return;
+    }
+    if (selected<0) {
+      if (side(position.b[i])===1) { selected=i; renderBoard(); }
+      else { detailEl.textContent='Choose one of your White pieces first.'; }
+      return;
+    }
+    if (side(position.b[i])===1) {
+      selected=i; renderBoard(); return;
+    }
+    customHumanMove(selected,i);
+  }
+  function renderMoves() {
+    if (!moveLog.length) { moveListEl.innerHTML='<div class="legend">Moves will appear here.</div>'; return; }
+    moveListEl.innerHTML='';
+    for (let i=0;i<moveLog.length;i+=2) {
+      const row=document.createElement('div'); row.className='move-row';
+      const no=document.createElement('span'); no.className='move-no'; no.textContent=(Math.floor(i/2)+1)+'.';
+      const human=document.createElement('span'); human.className='move-human'; human.textContent=moveLog[i]?.text||'';
+      const ai=document.createElement('span'); ai.className='move-ai'; ai.textContent=moveLog[i+1]?.text||'';
+      row.append(no,human,ai); moveListEl.appendChild(row);
+    }
+    moveListEl.scrollTop=moveListEl.scrollHeight;
+  }
+  function renderControls() {
+    undoBtn.disabled=thinking||snapshots.length===0;
+    spawnToggleBtn.disabled=thinking||finished||position.t!==1;
+    replaceToggleBtn.disabled=thinking||finished||position.t!==1;
+    spawnPieceEl.disabled=thinking||finished||position.t!==1;
+    replacePieceEl.disabled=thinking||finished||position.t!==1;
+    replaceColorEl.disabled=thinking||finished||position.t!==1;
+  }
+  function render() {
+    renderBoard(); renderMoves(); renderControls();
+    if (!thinking && !finished) {
+      if (position.t===1) {
+        statusEl.textContent='Your move';
+        detailEl.textContent=checked(position,1)?'Your king is in check. You can still make any free move.':'Select any white piece, then choose any square. The AI will reply legally.';
+      } else {
+        statusEl.textContent='AI to move';
+        detailEl.textContent='Waiting for the AI to choose a legal Black move.';
+      }
+    }
+  }
+
+  function restartGame() {
+    position=parseStart(); selected=-1; lastMove=null; thinking=false; finished=false; moveLog=[]; snapshots=[]; dragFrom=-1; spawnMode=false; replaceMode=false;
+    spawnToggleBtn.textContent='Place'; replaceToggleBtn.textContent='Replace';
+    spawnHintEl.textContent='You can spawn one piece on an empty square during your turn. The king is not spawnable.';
+    replaceHintEl.textContent='Kings are protected and cannot be replaced.';
+    setBubble(aiElo===10000?'MITTENS IS READY. GOOD LUCK.':'Ready when you are. Make your move!',aiElo===10000?'mittens':'');
+    statusEl.textContent='Your move';
+    detailEl.textContent='Select any white piece, then choose any square. Your move does not have to follow chess rules.';
+    render();
+  }
+  document.getElementById('restart').addEventListener('click',restartGame);
+  spawnToggleBtn.addEventListener('click',()=>{
+    if (thinking || finished || position.t!==1) return;
+    spawnMode=!spawnMode;
+    replaceMode=false; replaceToggleBtn.textContent='Replace';
+    selected=-1;
+    spawnToggleBtn.textContent=spawnMode?'Cancel':'Place';
+    spawnHintEl.textContent=spawnMode?'Spawn mode active: click an empty square. This uses your turn.':'Spawn mode cancelled.';
+    detailEl.textContent=spawnMode?'Choose an empty square to place your White '+spawnPieceEl.options[spawnPieceEl.selectedIndex].text+'.':'Select a White piece or start spawning.';
+    renderBoard();
+  });
+  replaceToggleBtn.addEventListener('click',()=>{
+    if (thinking || finished || position.t!==1) return;
+    replaceMode=!replaceMode;
+    spawnMode=false; selected=-1;
+    spawnToggleBtn.textContent='Place';
+    replaceToggleBtn.textContent=replaceMode?'Cancel':'Replace';
+    replaceHintEl.textContent=replaceMode?'Replacement mode active: click an occupied non-king square.':'Replacement mode cancelled.';
+    detailEl.textContent=replaceMode?'Choose any occupied piece except either king to replace it.':'Select a White piece, spawn, or replace a piece.';
+    renderBoard();
+  });
+  document.getElementById('changeElo').addEventListener('click',()=>{
+    if (thinking) return;
+    eloSelect.value=String(aiElo);
+    setupOverlay.classList.remove('hidden');
+  });
+  document.getElementById('startGame').addEventListener('click',()=>{
+    aiElo=Number(eloSelect.value)||1200;
+    refreshAIIdentity();
+    setupOverlay.classList.add('hidden');
+    restartGame();
+  });
+  undoBtn.addEventListener('click',()=>{
+    if (thinking || !snapshots.length) return;
+    // Undo the whole human+AI turn, or the pending human move if AI has not replied.
+    const snap=snapshots.pop();
+    position=clonePos(snap.pos); moveLog=snap.log.slice(); lastMove=snap.last; selected=-1; finished=false;
+    setBubble(snap.chatText||'Your turn.',snap.chatMood||'');
+    spawnMode=false; replaceMode=false; spawnToggleBtn.textContent='Place'; replaceToggleBtn.textContent='Replace';
+    // Snapshots are recorded once per human move, so one restore undoes the complete turn.
+    statusEl.textContent='Your move';
+    detailEl.textContent='Turn undone. Make another move.';
+    render();
+  });
+
+  refreshAIIdentity();
+  render();
+})();
+</script>
+</body>
+</html>
