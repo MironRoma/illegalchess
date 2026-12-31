@@ -1,0 +1,652 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chess — Human vs AI</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #10151c;
+      --panel: #1a222d;
+      --panel-2: #222d3a;
+      --text: #edf2f7;
+      --muted: #aab6c5;
+      --accent: #73d0ae;
+      --light: #f0d9b5;
+      --dark: #a66f4c;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; padding: 28px 16px 40px;
+      background: radial-gradient(ellipse at top, #263548 0%, var(--bg) 58%);
+      color: var(--text); font-family: system-ui, -apple-system, Segoe UI, sans-serif;
+    }
+    .app { width: min(1050px, 100%); margin: 0 auto; }
+    header { display: flex; justify-content: space-between; align-items: end; gap: 16px; margin-bottom: 20px; }
+    .eyebrow { color: var(--accent); font-size: 12px; font-weight: 800; letter-spacing: .18em; text-transform: uppercase; }
+    h1 { margin: 5px 0 0; font-size: clamp(26px, 5vw, 40px); line-height: 1.08; letter-spacing: -.04em; }
+    .subtitle { color: var(--muted); margin: 8px 0 0; font-size: 14px; }
+    .layout { display: grid; grid-template-columns: minmax(0, 1fr) 290px; gap: 20px; align-items: start; }
+    .board-wrap, .side-card { background: rgba(26,34,45,.94); border: 1px solid #344354; border-radius: 18px; box-shadow: 0 18px 48px rgba(0,0,0,.28); }
+    .board-wrap { padding: clamp(10px, 2vw, 18px); }
+    .board-top { display:flex; justify-content:space-between; align-items:center; gap:12px; margin: 0 2px 12px; }
+    .player { display:flex; align-items:center; gap:9px; color:var(--muted); font-size:13px; }
+    .dot { width:10px; height:10px; border-radius:50%; background:#15191f; border:1px solid #8793a1; }
+    .dot.white { background:#f7f3e9; }
+    #board {
+      width:100%; min-width:0; aspect-ratio:1; display:grid;
+      grid-template-columns:repeat(8,minmax(0,1fr));
+      grid-template-rows:repeat(8,minmax(0,1fr));
+      overflow:hidden; border:5px solid #263341; border-radius:9px;
+      box-shadow:0 12px 26px rgba(0,0,0,.28); touch-action:manipulation;
+    }
+    /* Explicit equal row and column tracks prevent a moved piece or coordinate
+       label from making one square collapse or grow. */
+    .square { position:relative; width:100%; height:100%; min-width:0; min-height:0; aspect-ratio:1; border:0; border-radius:0; padding:0; margin:0; display:grid; place-items:center; cursor:pointer; user-select:none; }
+    .square.light { background:var(--light); }
+    .square.dark { background:var(--dark); }
+    .square.selected { outline:4px solid #facc15; outline-offset:-4px; z-index:1; }
+    .square.last { box-shadow:inset 0 0 0 999px rgba(250,204,21,.19); }
+    .square.spawn-target::after { content:""; position:absolute; width:22%; aspect-ratio:1; border-radius:50%; background:rgba(22,101,52,.65); pointer-events:none; }
+    .square.spawn-target:has(.piece)::after { display:none; }
+    .piece { font-family:"Segoe UI Symbol","DejaVu Sans","Noto Sans Symbols 2",serif; font-size:clamp(28px, 7.5vw, 68px); line-height:1; pointer-events:none; transform:translateY(-2%); }
+    .piece.white { color:#fffdf4; text-shadow:0 2px 1px #242424, 0 0 2px #242424; }
+    .piece.black { color:#17191d; text-shadow:0 1px 0 rgba(255,255,255,.55); }
+    .coord { position:absolute; font-size:clamp(8px,1.5vw,12px); font-weight:700; opacity:.72; pointer-events:none; }
+    .rank { top:3px; left:4px; }
+    .file { right:4px; bottom:2px; }
+    .light .coord { color:#825638; }
+    .dark .coord { color:#f6e5d0; }
+    .board-note { display:flex; justify-content:space-between; gap:12px; margin:12px 2px 0; color:var(--muted); font-size:12px; }
+    .side { display:flex; flex-direction:column; gap:14px; }
+    .side-card { padding:17px; }
+    .status-label { color:var(--muted); font-size:11px; font-weight:800; letter-spacing:.13em; text-transform:uppercase; }
+    #status { margin-top:7px; font-size:19px; line-height:1.3; font-weight:750; }
+    #detail { margin-top:7px; color:var(--muted); font-size:13px; line-height:1.5; min-height:38px; }
+    .controls { display:grid; grid-template-columns:1fr 1fr; gap:9px; margin-top:14px; }
+    .controls .wide { grid-column:1 / -1; }
+    .spawn-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; margin-top:12px; }
+    .spawn-row select, .setup-dialog select { min-width:0; border:1px solid #46576a; border-radius:10px; padding:10px 11px; background:#121a23; color:var(--text); font:inherit; }
+    .spawn-hint { margin-top:9px; min-height:34px; color:var(--muted); font-size:12px; line-height:1.45; }
+    .elo-tag { color:var(--accent); font-weight:800; white-space:nowrap; }
+    .setup-overlay { position:fixed; inset:0; z-index:20; display:grid; place-items:center; padding:18px; background:rgba(4,8,13,.82); backdrop-filter:blur(8px); }
+    .setup-overlay.hidden { display:none; }
+    .setup-dialog { width:min(440px,100%); padding:25px; border:1px solid #42546a; border-radius:20px; background:#1a222d; box-shadow:0 24px 80px rgba(0,0,0,.5); }
+    .setup-dialog h2 { margin:5px 0 8px; font-size:27px; letter-spacing:-.03em; }
+    .setup-dialog p { margin:0 0 16px; color:var(--muted); font-size:13px; line-height:1.55; }
+    .setup-dialog label { display:block; margin-bottom:7px; color:#dce7f1; font-size:13px; font-weight:750; }
+    .setup-dialog select { width:100%; padding:13px; margin-bottom:14px; }
+    .setup-dialog .control { width:100%; padding:13px; }
+    button.control { border:1px solid #46576a; border-radius:10px; padding:11px 12px; background:var(--panel-2); color:var(--text); font-weight:700; cursor:pointer; }
+    button.control.primary { background:#1f6d58; border-color:#358b70; }
+    button.control:disabled { opacity:.45; cursor:not-allowed; }
+    .legend { color:var(--muted); font-size:12px; line-height:1.55; margin:0; }
+    .move-list { max-height:220px; overflow:auto; margin-top:10px; padding-right:4px; }
+    .move-row { display:grid; grid-template-columns:32px 1fr 1fr; gap:8px; padding:7px 4px; border-bottom:1px solid #303d4b; font-size:13px; }
+    .move-no { color:#8795a7; }
+    .move-human { color:#f0d9b5; }
+    .move-ai { color:#9fd9c3; }
+    .footer { margin-top:18px; color:#8795a7; font-size:11px; text-align:center; }
+    @media (max-width: 760px) {
+      body { padding:18px 10px 28px; }
+      header { align-items:start; flex-direction:column; }
+      .layout { grid-template-columns:1fr; }
+      .side { display:grid; grid-template-columns:1fr 1fr; }
+      .side-card.moves { grid-column:1 / -1; }
+    }
+    @media (max-width: 430px) {
+      .side { display:flex; }
+      .piece { font-size:clamp(27px, 10vw, 46px); }
+      .player { font-size:11px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <header>
+      <div>
+        <div class="eyebrow">Chess laboratory</div>
+        <h1>Human vs AI</h1>
+        <p class="subtitle">You control White. The AI controls Black.</p>
+      </div>
+      <div class="player"><span class="dot white"></span> YOU — WHITE <span style="opacity:.45">/</span> <span class="dot"></span> AI — BLACK <span class="elo-tag" id="eloBadge">1200 ELO</span></div>
+    </header>
+
+    <section class="layout">
+      <div class="board-wrap">
+        <div class="board-top">
+          <div class="player"><span class="dot"></span> AI (Black)</div>
+          <div class="player"><span class="dot white"></span> You (White)</div>
+        </div>
+        <div id="board" role="group" aria-label="Chess board"></div>
+        <div class="board-note"><span>White pieces start at the bottom</span><span>Free-move mode</span></div>
+      </div>
+
+      <aside class="side">
+        <section class="side-card">
+          <div class="status-label">Game status</div>
+          <div id="status" aria-live="polite">Your move</div>
+          <div id="detail">Select any white piece, then choose any square. Your move does not have to follow chess rules.</div>
+          <div class="controls">
+            <button class="control primary" id="restart">↻ New game</button>
+            <button class="control" id="undo">↶ Undo turn</button>
+            <button class="control wide" id="changeElo">⚙ Change AI Elo</button>
+          </div>
+        </section>
+        <section class="side-card spawn-card">
+          <div class="status-label">Player-only piece spawning</div>
+          <p class="legend" style="margin-top:8px">Choose a White piece, press Place, then click an empty square. Spawning uses your turn; the AI cannot spawn pieces.</p>
+          <div class="spawn-row">
+            <select id="spawnPiece" aria-label="White piece to spawn">
+              <option value="Q">♕ Queen</option>
+              <option value="R">♖ Rook</option>
+              <option value="B">♗ Bishop</option>
+              <option value="N">♘ Knight</option>
+              <option value="P">♙ Pawn</option>
+            </select>
+            <button class="control primary" id="spawnToggle" type="button">Place</button>
+          </div>
+          <div id="spawnHint" class="spawn-hint" aria-live="polite">You can spawn one piece on an empty square during your turn. The king is not spawnable.</div>
+        </section>
+        <section class="side-card">
+          <div class="status-label">How it works</div>
+          <p class="legend">Move any White piece to any empty square or capture a Black piece by moving onto it. You can teleport pieces and ignore normal movement rules. The AI always chooses from the legal chess moves available to Black.</p>
+          <p class="legend" style="margin-top:9px">If you move a pawn to the last rank, it automatically becomes a queen. The AI will never capture your king.</p>
+        </section>
+        <section class="side-card moves">
+          <div class="status-label">Move history</div>
+          <div class="move-list" id="moveList"><div class="legend">Moves will appear here.</div></div>
+        </section>
+      </aside>
+    </section>
+    <div class="footer">A self-contained browser chess game · No account or installation needed</div>
+  </main>
+
+  <div class="setup-overlay" id="setupOverlay" role="dialog" aria-modal="true" aria-labelledby="setupTitle">
+    <div class="setup-dialog">
+      <div class="eyebrow">Choose your opponent</div>
+      <h2 id="setupTitle">Set the AI's Elo</h2>
+      <p>Pick a difficulty before the game starts. The rating is an approximate strength setting, not an officially calibrated tournament rating. The AI's moves are always checked against the legal-move list.</p>
+      <label for="eloSelect">Desired AI rating</label>
+      <select id="eloSelect">
+        <option value="400">400 Elo — Beginner</option>
+        <option value="600">600 Elo — Casual</option>
+        <option value="800">800 Elo — Learner</option>
+        <option value="1000">1000 Elo — Club beginner</option>
+        <option value="1200" selected>1200 Elo — Club player</option>
+        <option value="1400">1400 Elo — Intermediate</option>
+        <option value="1600">1600 Elo — Strong club</option>
+        <option value="1800">1800 Elo — Advanced</option>
+        <option value="2000">2000 Elo — Expert</option>
+        <option value="2200">2200 Elo — Master-level target</option>
+        <option value="2400">2400 Elo — Very strong target</option>
+      </select>
+      <button class="control primary" id="startGame">Start playing ♟</button>
+    </div>
+  </div>
+
+<script>
+(() => {
+  'use strict';
+
+  // 0x88 board representation. The AI uses this legal-move generator; the human
+  // intentionally bypasses it so White can make free/illegal moves.
+  const glyph = { K:'♔', Q:'♕', R:'♖', B:'♗', N:'♘', P:'♙', k:'♚', q:'♛', r:'♜', b:'♝', n:'♞', p:'♟︎', '.':'' };
+  const dirs = { n:[-33,-31,-18,-14,14,18,31,33], b:[-17,-15,15,17], r:[-16,-1,1,16], k:[-17,-16,-15,-1,1,15,16,17] };
+  const on = i => i >= 0 && i < 128 && !(i & 0x88);
+  const side = p => !p || p === '.' ? 0 : p === p.toUpperCase() ? 1 : -1;
+  const sq = i => 'abcdefgh'[i & 7] + (8 - (i >> 4));
+  const index = s => (8 - Number(s[1])) * 16 + 'abcdefgh'.indexOf(s[0]);
+
+  function parseStart() {
+    const rows = ['rnbqkbnr','pppppppp','8','8','8','8','PPPPPPPP','RNBQKBNR'];
+    const b = Array(128).fill('.');
+    rows.forEach((row,r) => {
+      let c = 0;
+      for (const p of row) {
+        if (/^[1-8]$/.test(p)) c += Number(p);
+        else b[r*16+c++] = p;
+      }
+    });
+    return { b, t:1, c:15, ep:-1, half:0, full:1 };
+  }
+
+  function attacked(s,target,by) {
+    for (let f=0; f<128; f++) {
+      if (!on(f) || side(s.b[f]) !== by) continue;
+      const p = s.b[f].toLowerCase();
+      if (p === 'p') {
+        if (target === f - 16*by - 1 || target === f - 16*by + 1) return true;
+        continue;
+      }
+      for (const d of (dirs[p] || dirs.k)) {
+        for (let t=f+d; on(t); t+=d) {
+          if (t === target) return true;
+          if (s.b[t] !== '.' || p === 'n' || p === 'k') break;
+        }
+      }
+    }
+    return false;
+  }
+  function kingSquare(s,color) { return s.b.indexOf(color === 1 ? 'K' : 'k'); }
+  const checked = (s,color=s.t) => {
+    const k = kingSquare(s,color);
+    return k >= 0 && attacked(s,k,-color);
+  };
+
+  function apply(s,m) {
+    const [f,t,promo,flag] = m;
+    const b=s.b.slice(), piece=b[f], captured=b[t];
+    let c=s.c;
+    b[f]='.'; b[t]=promo ? (s.t===1?promo.toUpperCase():promo) : piece;
+    if (flag==='ep') b[t+16*s.t]='.';
+    if (flag==='castle') {
+      const rf=t>f?f+3:f-4, rt=t>f?f+1:f-1;
+      b[rt]=b[rf]; b[rf]='.';
+    }
+    if (piece==='K') c &= ~3;
+    if (piece==='k') c &= ~12;
+    const rookBit={119:1,112:2,7:4,0:8};
+    if (piece.toLowerCase()==='r') c &= ~(rookBit[f]||0);
+    if (captured.toLowerCase()==='r') c &= ~(rookBit[t]||0);
+    return {
+      b, t:-s.t, c,
+      ep:piece.toLowerCase()==='p' && Math.abs(t-f)===32 ? (t+f)/2 : -1,
+      half:piece.toLowerCase()==='p' || captured!=='.' || flag==='ep' ? 0 : s.half+1,
+      full:s.full+(s.t===-1?1:0)
+    };
+  }
+
+  function pseudo(s) {
+    const out=[];
+    for (let f=0; f<128; f++) {
+      if (!on(f) || side(s.b[f]) !== s.t) continue;
+      const p=s.b[f].toLowerCase();
+      const add=(t,flag='') => {
+        if (s.b[t].toLowerCase()==='k') return;
+        if (p==='p' && (t>>4===0 || t>>4===7)) {
+          for (const q of ['q','r','b','n']) out.push([f,t,q,flag]);
+        } else out.push([f,t,'',flag]);
+      };
+      if (p==='p') {
+        const t=f-16*s.t;
+        if (on(t) && s.b[t]==='.') {
+          add(t);
+          const u=t-16*s.t;
+          if (f>>4===(s.t===1?6:1) && s.b[u]==='.') add(u);
+        }
+        for (const d of [-1,1]) {
+          const u=t+d;
+          if (!on(u)) continue;
+          if (side(s.b[u])===-s.t) add(u);
+          else if (u===s.ep && s.b[u]==='.' && s.b[u+16*s.t]===(s.t===1?'p':'P')) add(u,'ep');
+        }
+      } else {
+        for (const d of (dirs[p] || dirs.k)) {
+          for (let t=f+d; on(t); t+=d) {
+            if (side(s.b[t])===s.t) break;
+            add(t);
+            if (s.b[t]!=='.' || p==='n' || p==='k') break;
+          }
+        }
+        const home=s.t===1?116:4, rook=s.t===1?'R':'r', bits=s.t===1?[1,2]:[4,8];
+        if (p==='k' && f===home && !checked(s)) {
+          if ((s.c&bits[0]) && s.b[f+3]===rook && s.b[f+1]==='.' && s.b[f+2]==='.' && !attacked(s,f+1,-s.t) && !attacked(s,f+2,-s.t)) add(f+2,'castle');
+          if ((s.c&bits[1]) && s.b[f-4]===rook && s.b[f-1]==='.' && s.b[f-2]==='.' && s.b[f-3]==='.' && !attacked(s,f-1,-s.t) && !attacked(s,f-2,-s.t)) add(f-2,'castle');
+        }
+      }
+    }
+    return out;
+  }
+  const legal = s => pseudo(s).filter(m => !checked(apply(s,m),s.t));
+  const moveKey = m => sq(m[0])+sq(m[1])+m[2];
+
+  function san(s,m) {
+    const [f,t,promo,flag]=m, p=s.b[f].toUpperCase(), capture=s.b[t]!=='.'||flag==='ep';
+    let text='';
+    if (flag==='castle') text=t>f?'O-O':'O-O-O';
+    else {
+      if (p!=='P') {
+        text=p;
+        const other=legal(s).filter(x=>x[0]!==f && x[1]===t && s.b[x[0]]===s.b[f]);
+        if (other.length) text += !other.some(x=>(x[0]&7)===(f&7)) ? sq(f)[0] : !other.some(x=>(x[0]>>4)===(f>>4)) ? sq(f)[1] : sq(f);
+      } else if (capture) text=sq(f)[0];
+      text += (capture?'x':'') + sq(t) + (promo?'='+promo.toUpperCase():'');
+    }
+    const next=apply(s,m);
+    return text + (checked(next) ? (legal(next).length?'+':'#') : '');
+  }
+
+  const values = { p:100, n:315, b:330, r:500, q:900, k:20000 };
+  function evaluate(s) {
+    let score=0;
+    for (let i=0;i<128;i++) {
+      if (!on(i) || s.b[i]==='.') continue;
+      const p=s.b[i], kind=p.toLowerCase(), color=side(p), r=i>>4, f=i&7;
+      let v=values[kind];
+      // Small positional bonuses: central squares and advanced pawns are useful.
+      const center=(3.5-Math.abs(3.5-f))+(3.5-Math.abs(3.5-r));
+      if (kind==='n' || kind==='b') v += center*7;
+      if (kind==='p') v += (color===1 ? (6-r) : (r-1))*5 + center*2;
+      if (kind==='k' && s.full<20) v -= center*5;
+      score += color*v;
+    }
+    return score;
+  }
+  function moveOrder(s,m) {
+    const captured=s.b[m[1]];
+    let score=captured==='.'?0:10*values[captured.toLowerCase()]-values[s.b[m[0]].toLowerCase()];
+    if (m[2]) score+=850;
+    if (m[3]==='ep') score+=100;
+    return score;
+  }
+  function minimax(s,depth,alpha,beta) {
+    searchNodes++;
+    if (searchNodes>searchNodeLimit) return evaluate(s);
+    const moves=legal(s);
+    if (!moves.length) {
+      if (checked(s)) return s.t===1 ? -100000-depth : 100000+depth;
+      return 0;
+    }
+    if (depth===0) return evaluate(s);
+    moves.sort((a,b)=>moveOrder(s,b)-moveOrder(s,a));
+    if (s.t===1) {
+      let best=-Infinity;
+      for (const m of moves) {
+        const score=minimax(apply(s,m),depth-1,alpha,beta);
+        if (score>best) best=score;
+        if (best>alpha) alpha=best;
+        if (beta<=alpha) break;
+      }
+      return best;
+    } else {
+      let best=Infinity;
+      for (const m of moves) {
+        const score=minimax(apply(s,m),depth-1,alpha,beta);
+        if (score<best) best=score;
+        if (best<beta) beta=best;
+        if (beta<=alpha) break;
+      }
+      return best;
+    }
+  }
+  function aiProfile(elo) {
+    // Difficulty is an approximate target. Low levels deliberately choose
+    // weaker legal moves; higher levels search deeper with less randomness.
+    if (elo <= 400) return { depth:0, randomChance:.78, pool:10, nodes:9000 };
+    if (elo <= 600) return { depth:0, randomChance:.55, pool:7, nodes:10000 };
+    if (elo <= 800) return { depth:1, randomChance:.34, pool:6, nodes:12000 };
+    if (elo <= 1000) return { depth:1, randomChance:.22, pool:4, nodes:14000 };
+    if (elo <= 1200) return { depth:2, randomChance:.13, pool:3, nodes:16000 };
+    if (elo <= 1400) return { depth:2, randomChance:.08, pool:2, nodes:18000 };
+    if (elo <= 1600) return { depth:2, randomChance:.04, pool:2, nodes:20000 };
+    if (elo <= 1800) return { depth:3, randomChance:.025, pool:1, nodes:22000 };
+    if (elo <= 2000) return { depth:3, randomChance:.01, pool:1, nodes:24000 };
+    if (elo <= 2200) return { depth:3, randomChance:0, pool:1, nodes:28000 };
+    return { depth:4, randomChance:0, pool:1, nodes:32000 };
+  }
+  let searchNodes=0, searchNodeLimit=16000;
+  function chooseAIMove(s) {
+    const allMoves=legal(s);
+    if (!allMoves.length) return null;
+    const profile=aiProfile(aiElo);
+    if (Math.random()<profile.randomChance) return allMoves[Math.floor(Math.random()*allMoves.length)];
+
+    // Limit unusually large positions created by piece spawning while keeping
+    // the most forcing moves first. Every candidate still comes from legal().
+    allMoves.sort((a,b)=>moveOrder(s,b)-moveOrder(s,a));
+    const moves=allMoves.slice(0,100);
+    searchNodes=0; searchNodeLimit=profile.nodes;
+    let best=Infinity, alpha=-Infinity, beta=Infinity, ranked=[];
+    for (const m of moves) {
+      const child=apply(s,m);
+      const score=minimax(child,profile.depth,alpha,beta);
+      ranked.push({m,score});
+      if (score<best) best=score;
+      beta=Math.min(beta,best);
+      if (searchNodes>=searchNodeLimit && ranked.length>=12) break;
+    }
+    ranked.sort((a,b)=>a.score-b.score);
+    const pool=ranked.slice(0,Math.min(profile.pool,ranked.length));
+    return pool[Math.floor(Math.random()*pool.length)].m;
+  }
+
+  const boardEl=document.getElementById('board');
+  const statusEl=document.getElementById('status');
+  const detailEl=document.getElementById('detail');
+  const moveListEl=document.getElementById('moveList');
+  const undoBtn=document.getElementById('undo');
+  const spawnPieceEl=document.getElementById('spawnPiece');
+  const spawnToggleBtn=document.getElementById('spawnToggle');
+  const spawnHintEl=document.getElementById('spawnHint');
+  const setupOverlay=document.getElementById('setupOverlay');
+  const eloSelect=document.getElementById('eloSelect');
+  const eloBadge=document.getElementById('eloBadge');
+  let position=parseStart();
+  let selected=-1, lastMove=null, thinking=false, finished=false;
+  let aiElo=1200, spawnMode=false;
+  let moveLog=[];
+  let snapshots=[];
+  let dragFrom=-1;
+  const clonePos=s=>({b:s.b.slice(),t:s.t,c:s.c,ep:s.ep,half:s.half,full:s.full});
+  const saveSnapshot=()=>snapshots.push({pos:clonePos(position),log:moveLog.slice(),last:lastMove?lastMove.slice():null});
+
+  function startAIResponse() {
+    const replies=legal(position);
+    if (!replies.length) {
+      finished=true;
+      statusEl.textContent=checked(position)?'You win — checkmate':'No legal AI move';
+      detailEl.textContent=checked(position)?'The AI has no legal move to escape check.':'The AI has no legal Black move in this position.';
+      renderControls();
+      return;
+    }
+    thinking=true;
+    statusEl.textContent='AI is thinking…';
+    detailEl.textContent='The AI is searching for a legal move at '+aiElo+' Elo.';
+    renderControls();
+    window.setTimeout(makeAIMove,80);
+  }
+
+  function spawnHumanPiece(to) {
+    if (thinking || finished || position.t!==1 || position.b[to]!=='.') return;
+    const kind=spawnPieceEl.value;
+    const row=to>>4;
+    if (kind==='P' && (row===0 || row===7)) {
+      spawnHintEl.textContent='Pawns cannot be spawned on the first or eighth rank. Choose another empty square.';
+      return;
+    }
+    saveSnapshot();
+    const b=position.b.slice();
+    b[to]=kind;
+    position={b,t:-1,c:position.c,ep:-1,half:0,full:position.full};
+    lastMove=[to,to];
+    const names={Q:'Queen',R:'Rook',B:'Bishop',N:'Knight',P:'Pawn'};
+    moveLog.push({human:true,text:'Spawned '+names[kind]+' on '+sq(to)+' · player only'});
+    selected=-1;
+    spawnMode=false;
+    spawnToggleBtn.textContent='Place';
+    spawnHintEl.textContent='Piece spawned. The AI is responding with a legal move.';
+    render();
+    startAIResponse();
+  }
+
+  function customHumanMove(from,to) {
+    if (thinking || finished || side(position.b[from])!==1) return;
+    if (from===to || side(position.b[to])===1 || position.b[to]==='k') return;
+    saveSnapshot();
+    const b=position.b.slice();
+    const piece=b[from], captured=b[to];
+    b[from]='.';
+    let placed=piece;
+    if (piece==='P' && (to>>4)===0) placed='Q';
+    b[to]=placed;
+    let c=position.c;
+    if (piece==='K') c &= ~3;
+    if (piece==='R') { if(from===119)c&=~1; if(from===112)c&=~2; }
+    if (captured==='r') { if(to===7)c&=~4; if(to===0)c&=~8; }
+    position={b,t:-1,c,ep:-1,half:piece==='P'||captured!=='.'?0:position.half+1,full:position.full};
+    lastMove=[from,to];
+    moveLog.push({human:true,text:sq(from)+' → '+sq(to)+(captured!=='.'?' (capture)':'')+' · free move'});
+    selected=-1;
+    render();
+    startAIResponse();
+  }
+
+  function makeAIMove() {
+    if (finished || position.t!==-1) { thinking=false; return; }
+    const legalNow=legal(position);
+    const proposed=chooseAIMove(position);
+    const move=proposed && legalNow.find(m=>moveKey(m)===moveKey(proposed)) ? legalNow.find(m=>moveKey(m)===moveKey(proposed)) : legalNow[0];
+    thinking=false;
+    if (!move) {
+      finished=true;
+      statusEl.textContent=checked(position)?'You win — checkmate':'Draw — stalemate';
+      detailEl.textContent='The AI has no legal move.';
+      render();
+      return;
+    }
+    const notation=san(position,move);
+    position=apply(position,move);
+    lastMove=[move[0],move[1]];
+    moveLog.push({human:false,text:notation});
+    const whiteMoves=legal(position);
+    if (!whiteMoves.length) {
+      finished=true;
+      statusEl.textContent=checked(position)?'AI wins — checkmate':'Draw — stalemate';
+      detailEl.textContent=checked(position)?'The AI has checkmated White.':'White has no legal move.';
+    } else {
+      statusEl.textContent='Your move';
+      detailEl.textContent=checked(position,1)?'Your king is in check. You can still make any free move.':'Select any white piece, then choose any square. The AI will reply legally.';
+    }
+    render();
+  }
+
+  function renderBoard() {
+    boardEl.innerHTML='';
+    for (let r=0;r<8;r++) {
+      for (let f=0;f<8;f++) {
+        const i=r*16+f, piece=position.b[i];
+        const sqEl=document.createElement('button');
+        sqEl.type='button';
+        sqEl.className='square '+(((r+f)%2===0)?'light':'dark')+(selected===i?' selected':'')+(lastMove&& (lastMove[0]===i||lastMove[1]===i)?' last':'')+(spawnMode&&piece==='.'?' spawn-target':'');
+        sqEl.setAttribute('aria-label',sq(i)+(piece!=='.'?' '+(side(piece)===1?'white ':'black ')+piece.toUpperCase():' empty'));
+        sqEl.dataset.square=String(i);
+        if (piece!=='.') {
+          const p=document.createElement('span');
+          p.className='piece '+(side(piece)===1?'white':'black');
+          p.textContent=glyph[piece];
+          sqEl.appendChild(p);
+          if (side(piece)===1 && !thinking && !finished) sqEl.draggable=true;
+        }
+        if (f===0) { const c=document.createElement('span'); c.className='coord rank'; c.textContent=8-r; sqEl.appendChild(c); }
+        if (r===7) { const c=document.createElement('span'); c.className='coord file'; c.textContent='abcdefgh'[f]; sqEl.appendChild(c); }
+        sqEl.addEventListener('click',()=>onSquareClick(i));
+        sqEl.addEventListener('dragstart',e=>{
+          if (side(position.b[i])!==1 || thinking || finished) { e.preventDefault(); return; }
+          dragFrom=i; e.dataTransfer.setData('text/plain',String(i)); e.dataTransfer.effectAllowed='move';
+          selected=i; renderBoard();
+        });
+        sqEl.addEventListener('dragover',e=>{ if(dragFrom>=0)e.preventDefault(); });
+        sqEl.addEventListener('drop',e=>{
+          e.preventDefault();
+          const from=dragFrom>=0?dragFrom:Number(e.dataTransfer.getData('text/plain'));
+          dragFrom=-1; customHumanMove(from,i);
+        });
+        sqEl.addEventListener('dragend',()=>{dragFrom=-1;});
+        boardEl.appendChild(sqEl);
+      }
+    }
+  }
+  function onSquareClick(i) {
+    if (thinking || finished) return;
+    if (spawnMode) {
+      if (position.b[i]!=='.') { spawnHintEl.textContent='Choose an empty square to spawn your piece.'; return; }
+      spawnHumanPiece(i);
+      return;
+    }
+    if (selected<0) {
+      if (side(position.b[i])===1) { selected=i; renderBoard(); }
+      else { detailEl.textContent='Choose one of your White pieces first.'; }
+      return;
+    }
+    if (side(position.b[i])===1) {
+      selected=i; renderBoard(); return;
+    }
+    customHumanMove(selected,i);
+  }
+  function renderMoves() {
+    if (!moveLog.length) { moveListEl.innerHTML='<div class="legend">Moves will appear here.</div>'; return; }
+    moveListEl.innerHTML='';
+    for (let i=0;i<moveLog.length;i+=2) {
+      const row=document.createElement('div'); row.className='move-row';
+      const no=document.createElement('span'); no.className='move-no'; no.textContent=(Math.floor(i/2)+1)+'.';
+      const human=document.createElement('span'); human.className='move-human'; human.textContent=moveLog[i]?.text||'';
+      const ai=document.createElement('span'); ai.className='move-ai'; ai.textContent=moveLog[i+1]?.text||'';
+      row.append(no,human,ai); moveListEl.appendChild(row);
+    }
+    moveListEl.scrollTop=moveListEl.scrollHeight;
+  }
+  function renderControls() {
+    undoBtn.disabled=thinking||snapshots.length===0;
+    spawnToggleBtn.disabled=thinking||finished||position.t!==1;
+  }
+  function render() {
+    renderBoard(); renderMoves(); renderControls();
+    if (!thinking && !finished) {
+      if (position.t===1) {
+        statusEl.textContent='Your move';
+        detailEl.textContent=checked(position,1)?'Your king is in check. You can still make any free move.':'Select any white piece, then choose any square. The AI will reply legally.';
+      } else {
+        statusEl.textContent='AI to move';
+        detailEl.textContent='Waiting for the AI to choose a legal Black move.';
+      }
+    }
+  }
+
+  function restartGame() {
+    position=parseStart(); selected=-1; lastMove=null; thinking=false; finished=false; moveLog=[]; snapshots=[]; dragFrom=-1; spawnMode=false;
+    spawnToggleBtn.textContent='Place';
+    spawnHintEl.textContent='You can spawn one piece on an empty square during your turn. The king is not spawnable.';
+    statusEl.textContent='Your move';
+    detailEl.textContent='Select any white piece, then choose any square. Your move does not have to follow chess rules.';
+    render();
+  }
+  document.getElementById('restart').addEventListener('click',restartGame);
+  spawnToggleBtn.addEventListener('click',()=>{
+    if (thinking || finished || position.t!==1) return;
+    spawnMode=!spawnMode;
+    selected=-1;
+    spawnToggleBtn.textContent=spawnMode?'Cancel':'Place';
+    spawnHintEl.textContent=spawnMode?'Spawn mode active: click an empty square. This uses your turn.':'Spawn mode cancelled.';
+    detailEl.textContent=spawnMode?'Choose an empty square to place your White '+spawnPieceEl.options[spawnPieceEl.selectedIndex].text+'.':'Select a White piece or start spawning.';
+    renderBoard();
+  });
+  document.getElementById('changeElo').addEventListener('click',()=>{
+    if (thinking) return;
+    eloSelect.value=String(aiElo);
+    setupOverlay.classList.remove('hidden');
+  });
+  document.getElementById('startGame').addEventListener('click',()=>{
+    aiElo=Number(eloSelect.value)||1200;
+    eloBadge.textContent=aiElo+' ELO';
+    setupOverlay.classList.add('hidden');
+    restartGame();
+  });
+  undoBtn.addEventListener('click',()=>{
+    if (thinking || !snapshots.length) return;
+    // Undo the whole human+AI turn, or the pending human move if AI has not replied.
+    const snap=snapshots.pop();
+    position=clonePos(snap.pos); moveLog=snap.log.slice(); lastMove=snap.last; selected=-1; finished=false;
+    // Snapshots are recorded once per human move, so one restore undoes the complete turn.
+    statusEl.textContent='Your move';
+    detailEl.textContent='Turn undone. Make another move.';
+    render();
+  });
+
+  eloBadge.textContent=aiElo+' ELO';
+  render();
+})();
+</script>
+</body>
+</html>
