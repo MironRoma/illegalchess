@@ -10,4 +10,8 @@ How to enter this website:
 
    this is also chatgpt generated so i need to learn code, java, html, some other things :<
 
+
+theres also gonna be releases on the releases thing yk idk who knows im not gonna post it here on the files im gonna post it on releases so its much easier
+
+
    Bye
