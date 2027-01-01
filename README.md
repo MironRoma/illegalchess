@@ -13,5 +13,13 @@ How to enter this website:
 
 theres also gonna be releases on the releases thing yk idk who knows im not gonna post it here on the files im gonna post it on releases so its much easier
 
+how to get latest update
+
+1. click the releases next to README that your reading this right NOW
+2. after that you can pick pre-release (it prob will get bugs so if you dont want more bugs just go to latest release for no bugs pre-release is just a leak)
+3. download the file
+4. drag the file to the browser tab
+5. your done! you can play illegal chess!
+
 
    Bye
